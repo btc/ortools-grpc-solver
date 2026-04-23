@@ -1,0 +1,18 @@
+version: v2
+modules:
+  - path: .
+lint:
+  use:
+    - STANDARD
+  except:
+    - PACKAGE_VERSION_SUFFIX
+    - FIELD_NOT_REQUIRED
+    # SERVICE_SUFFIX: service is intentionally named "CpSatSolver" (not
+    # "CpSatSolverService"). The C++ and Go bindings downstream depend on
+    # this name; renaming would ripple into server.cc and Go clients.
+    - SERVICE_SUFFIX
+  ignore:
+    - ortools
+breaking:
+  use:
+    - FILE

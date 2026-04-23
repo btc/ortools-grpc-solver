@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package solver.v1;
+
+import "ortools/sat/cp_model.proto";
+import "ortools/sat/sat_parameters.proto";
+
+option go_package = "github.com/btc/jnana/pkg/pb/solver/v1;solverv1";
+
+// CpSatSolver wraps OR-Tools CP-SAT in a single stateless RPC.
+// The wire format is OR-Tools' own CpModelProto and CpSolverResponse —
+// no domain types cross this seam.
+service CpSatSolver {
+  rpc Solve(SolveRequest) returns (SolveResponse);
+}
+
+message SolveRequest {
+  operations_research.sat.CpModelProto  model  = 1;
+  operations_research.sat.SatParameters params = 2;
+}
+
+message SolveResponse {
+  operations_research.sat.CpSolverResponse response = 1;
+}
