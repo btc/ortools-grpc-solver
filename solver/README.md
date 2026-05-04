@@ -2,6 +2,8 @@
 
 Wraps OR-Tools CP-SAT in a single stateless RPC. Wire format is OR-Tools' own `CpModelProto`/`CpSolverResponse`; no domain types cross this boundary.
 
+> **Operating the published image?** See [`IMAGE.md`](IMAGE.md) — it documents environment variables, K8s/Cloud Run probes, lifecycle/signal behavior, and security posture for operators consuming the image. This README focuses on building and contributing.
+
 ## Build
 
 ```bash
