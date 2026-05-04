@@ -4,7 +4,8 @@ ARG ORTOOLS_TAG=9.15
 ARG ORTOOLS_BUILD=9.15.6755
 ARG UBUNTU_VERSION=22.04
 
-FROM ubuntu:${UBUNTU_VERSION} AS builder
+# ubuntu:22.04 resolved 2026-05-04; refresh quarterly or when a security CVE drops.
+FROM ubuntu@sha256:14be402d3f1eeeb5e7da73d3260322c68e7b51c88388f53e88eb21d6450bd520 AS builder
 ARG ORTOOLS_TAG
 ARG ORTOOLS_BUILD
 ARG UBUNTU_VERSION
@@ -32,7 +33,8 @@ WORKDIR /src/solver
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build -j$(nproc)
 
-FROM ubuntu:${UBUNTU_VERSION}
+# ubuntu:22.04 resolved 2026-05-04; refresh quarterly or when a security CVE drops.
+FROM ubuntu@sha256:14be402d3f1eeeb5e7da73d3260322c68e7b51c88388f53e88eb21d6450bd520
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libstdc++6 ca-certificates libssl3 zlib1g \
     && rm -rf /var/lib/apt/lists/*
