@@ -196,18 +196,69 @@ class CpSatSolverServiceImpl final : public solver::v1::CpSatSolver::Service {
   Config cfg_;
 };
 
-grpc::Status CpSatSolverServiceImpl::Solve(grpc::ServerContext* /*ctx*/,
+grpc::Status CpSatSolverServiceImpl::Solve(grpc::ServerContext* ctx,
                                             const solver::v1::SolveRequest* req,
                                             solver::v1::SolveResponse* resp) {
   CpModelProto model = req->model();
   SatParameters params = req->params();
   if (params.num_search_workers() < 1) params.set_num_search_workers(1);
 
+  // ── Deadline translation (primary safety belt) ────────────────────────
+  // gRPC's deadline is system_clock-based, so we use system_clock here too.
+  // Clamp the upper bound at 1 hour to defend against NTP step-back making
+  // `remaining` look enormous.
+  if (ctx->deadline() != std::chrono::system_clock::time_point::max()) {
+    auto remaining = ctx->deadline() - std::chrono::system_clock::now();
+    double secs = std::chrono::duration<double>(remaining).count();
+    if (secs <= 0) {
+      return grpc::Status(grpc::StatusCode::DEADLINE_EXCEEDED,
+                          "deadline already past");
+    }
+    secs = std::min(secs, 3600.0);  // clock-skew defense
+    if (!params.has_max_time_in_seconds() || params.max_time_in_seconds() > secs) {
+      params.set_max_time_in_seconds(secs);
+    }
+    std::cerr << "solver: deadline set to " << secs << "s" << std::endl;
+  }
+
+  std::cerr << "solver: solve started" << std::endl;
+
   Model solver_model;
   solver_model.Add(NewSatParameters(params));
+
+  // ── Cancel atomic (opportunistic faster-shutdown path) ────────────────
+  // INVARIANT: `cancel` and `watcher_done` are stack-locals; the watcher
+  // thread captures them by reference. SolveCpModel is synchronous,
+  // watcher.join() happens before this function returns, and gRPC does not
+  // destroy `ctx` until after this function returns. `cancel` is written
+  // only by the watcher (and read by CP-SAT during SolveCpModel);
+  // watcher.join() is the synchronization point that ensures the watcher's
+  // last write to `cancel` happens-before this function's stack frame is
+  // released — `cancel` is never accessed after join. DO NOT change to an
+  // async/streaming CP-SAT API without revisiting these lifetimes.
+  std::atomic<bool> cancel{false};
+  solver_model.GetOrCreate<TimeLimit>()
+      ->RegisterSecondaryExternalBooleanAsLimit(&cancel);
+
+  std::atomic<bool> watcher_done{false};
+  const int poll_ms = cfg_.cancel_poll_ms;
+  std::thread watcher([ctx, &cancel, &watcher_done, poll_ms]() {
+    while (!watcher_done.load(std::memory_order_acquire)) {
+      if (ctx->IsCancelled() || shutdown_requested.load()) {
+        cancel.store(true);
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
+    }
+  });
+
   CpSolverResponse response = SolveCpModel(model, &solver_model);
 
+  watcher_done.store(true, std::memory_order_release);
+  watcher.join();
+
   *resp->mutable_response() = std::move(response);
+  if (ctx->IsCancelled()) return grpc::Status::CANCELLED;
   return grpc::Status::OK;
 }
 
