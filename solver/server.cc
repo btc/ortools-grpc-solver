@@ -89,6 +89,21 @@ bool ReadBool(const char* var, bool default_value) {
   return default_value;
 }
 
+int HealthProbe() {
+  const char* port_env = std::getenv("SOLVER_PORT");
+  const std::string port = port_env ? port_env : "50051";
+  auto channel = grpc::CreateChannel("localhost:" + port,
+                                      grpc::InsecureChannelCredentials());
+  auto stub = grpc::health::v1::Health::NewStub(channel);
+  grpc::ClientContext ctx;
+  ctx.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(2));
+  grpc::health::v1::HealthCheckRequest req;
+  grpc::health::v1::HealthCheckResponse resp;
+  auto status = stub->Check(&ctx, req, &resp);
+  if (!status.ok()) return 1;
+  return resp.status() == grpc::health::v1::HealthCheckResponse::SERVING ? 0 : 1;
+}
+
 }  // namespace
 
 Config LoadConfig() {
@@ -151,9 +166,12 @@ grpc::Status CpSatSolverServiceImpl::Solve(grpc::ServerContext* /*ctx*/,
 int main(int argc, char** argv) {
   using namespace operations_research::sat;
 
-  // --health-check sub-mode is added in Task 7; argc/argv are used then.
-  (void)argc;
-  (void)argv;
+  // --health-check: probe the locally running server's gRPC health service
+  // (used by the Dockerfile HEALTHCHECK and operator scripts). Exits 0 on
+  // SERVING, 1 otherwise. Does NOT start a server.
+  if (argc > 1 && std::string(argv[1]) == "--health-check") {
+    return HealthProbe();
+  }
 
   Config cfg = LoadConfig();
 
