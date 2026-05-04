@@ -42,6 +42,12 @@ COPY --from=builder /opt/or-tools/lib/ /usr/local/lib/
 COPY --from=builder /src/solver/build/solver /app/solver
 RUN ldconfig
 
+# Run as a non-root system user. UID 10001 is well above SYS_UID_MAX (999)
+# so Kubernetes runAsNonRoot:true is satisfied and Cloud Run gen2's sandbox
+# is happy. No filesystem writes needed (RPC in/out only), so no chown.
+RUN useradd --system --no-create-home --uid 10001 --shell /usr/sbin/nologin solver
+USER solver
+
 ENV SOLVER_PORT=50051
 EXPOSE 50051
 ENTRYPOINT ["/app/solver"]
