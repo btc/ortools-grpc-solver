@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Generate a SolveRequest JSON for solver/test/04_signals.sh and 05_deadline.sh.
 
-The model is a 200-node random-graph 3-coloring instance, dense enough that
-CP-SAT cannot solve it within ~30s with num_search_workers=1, presolve OFF,
-and FIXED_SEARCH branching. Validates hardness at generation time unless
+The model is a NUM_NODES-node random-graph 3-coloring instance tuned near
+the 3-coloring phase transition (~p=4.7/n) so CP-SAT cannot solve it within
+~30s with num_search_workers=1, presolve OFF, and FIXED_SEARCH branching.
+Far above the phase-transition density the graph becomes trivially
+infeasible (CP-SAT proves UNSAT in <1s); near it the instance is
+feasible-but-hard. Validates hardness at generation time unless
 --no-validate is passed.
 
 IMPORTANT: cp_model.CpModel.Proto() returns a pybind11 wrapper object in
