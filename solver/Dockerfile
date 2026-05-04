@@ -50,4 +50,8 @@ USER solver
 
 ENV SOLVER_PORT=50051
 EXPOSE 50051
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/app/solver", "--health-check"]
+
 ENTRYPOINT ["/app/solver"]
