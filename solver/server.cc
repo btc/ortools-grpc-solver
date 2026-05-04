@@ -104,6 +104,56 @@ int HealthProbe() {
   return resp.status() == grpc::health::v1::HealthCheckResponse::SERVING ? 0 : 1;
 }
 
+void SignalHandlerLoop(grpc::Server* server, const Config& cfg) {
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, SIGTERM);
+  sigaddset(&set, SIGINT);
+  // SIGPIPE is blocked process-wide via main()'s pthread_sigmask but we do
+  // not act on it here.
+
+  int sig = 0;
+  sigwait(&set, &sig);  // blocks until first SIGTERM/SIGINT
+
+  std::cerr << "solver: drain start grace=" << cfg.grace_seconds
+            << "s headroom=" << cfg.headroom_seconds << "s" << std::endl;
+
+  const auto drain = std::chrono::seconds(
+      std::max<int>(0, cfg.grace_seconds - cfg.headroom_seconds));
+  const auto grace = std::chrono::seconds(cfg.grace_seconds);
+
+  // Interruptible cancel-flipper: 100ms poll loop on a stop atomic so it
+  // exits within ~100ms of Shutdown() returning instead of hanging the
+  // process for the full drain window when all RPCs finish early.
+  // Captures `drain` by VALUE so the closure is independent of this
+  // function's stack frame.
+  std::atomic<bool> flipper_should_stop{false};
+  std::thread flipper([drain, &flipper_should_stop]() {
+    const auto poll = std::chrono::milliseconds(100);
+    auto deadline = std::chrono::steady_clock::now() + drain;
+    while (!flipper_should_stop.load() &&
+           std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(poll);
+    }
+    if (!flipper_should_stop.load()) {
+      std::cerr << "solver: cancel signaled" << std::endl;
+      shutdown_requested.store(true);
+    }
+  });
+
+  // Blocks until in-flight handlers return or grace deadline expires.
+  // Stops accepting new RPCs immediately as a side effect.
+  server->Shutdown(std::chrono::system_clock::now() + grace);
+
+  // Shutdown returned: tell the flipper to stop sleeping. If it hasn't
+  // already fired the cancel atomic, don't fire it now (no point — Shutdown
+  // is already done). If it has fired, this is a no-op.
+  flipper_should_stop.store(true);
+  flipper.join();
+
+  std::cerr << "solver: shutdown complete" << std::endl;
+}
+
 }  // namespace
 
 Config LoadConfig() {
@@ -166,15 +216,28 @@ grpc::Status CpSatSolverServiceImpl::Solve(grpc::ServerContext* /*ctx*/,
 int main(int argc, char** argv) {
   using namespace operations_research::sat;
 
-  // --health-check: probe the locally running server's gRPC health service
-  // (used by the Dockerfile HEALTHCHECK and operator scripts). Exits 0 on
-  // SERVING, 1 otherwise. Does NOT start a server.
+  // 0. Health-probe sub-mode (does not start a server).
   if (argc > 1 && std::string(argv[1]) == "--health-check") {
     return HealthProbe();
   }
 
+  // 1. Block signals on the main thread BEFORE creating any other thread.
+  //    gRPC worker threads spawned by BuildAndStart() inherit this mask, so
+  //    only the dedicated signal-handler thread (which sigwaits on the same
+  //    set) can ever receive SIGTERM/SIGINT. SIGPIPE is also blocked because
+  //    broken HTTP/2 connections must not kill the process.
+  sigset_t blocked;
+  sigemptyset(&blocked);
+  sigaddset(&blocked, SIGTERM);
+  sigaddset(&blocked, SIGINT);
+  sigaddset(&blocked, SIGPIPE);
+  pthread_sigmask(SIG_BLOCK, &blocked, nullptr);
+
+  // 2. Read env vars into a Config (warn-and-default on bad input).
   Config cfg = LoadConfig();
 
+  // 3. Build + start the gRPC server. Worker threads are spawned here and
+  //    inherit the blocked mask from step 1.
   CpSatSolverServiceImpl service(cfg);
   grpc::ServerBuilder builder;
   builder.AddListeningPort("0.0.0.0:" + std::to_string(cfg.port),
@@ -197,6 +260,13 @@ int main(int argc, char** argv) {
   }
   std::cerr << "solver: listening on 0.0.0.0:" << cfg.port << std::endl;
 
-  server->Wait();  // signal handling added in Task 8
+  // 4. Spawn the signal-handler thread.
+  std::thread sig_thread(SignalHandlerLoop, server.get(), cfg);
+
+  // 5. Wait() returns once Shutdown() (called from sig_thread) completes.
+  //    Joining sig_thread guarantees its final log line and stack frame
+  //    are gone before server's unique_ptr destructs.
+  server->Wait();
+  sig_thread.join();
   return 0;
 }
