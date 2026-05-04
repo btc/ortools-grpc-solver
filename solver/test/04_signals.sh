@@ -73,12 +73,16 @@ test $DOCKER_EXIT -eq 0
 #      Permissive on the specific exit code because grpcurl's exit-code
 #      mapping has changed across versions; we test the underlying
 #      stderr message instead.
+SAW_UNAVAILABLE=0
 if [ $GRPCURL_EXIT -ne 0 ]; then
   grep -qiE "deadline ?exceeded|cancell?ed|unavailable" /tmp/solve_stderr.$$ || {
     echo "FAIL: ungraceful shutdown, exit=$GRPCURL_EXIT, stderr:" >&2
     cat /tmp/solve_stderr.$$ >&2
     exit 1
   }
+  if grep -qi "unavailable" /tmp/solve_stderr.$$; then
+    SAW_UNAVAILABLE=1
+  fi
 fi
 
 # (iii) Log markers present and in expected order. This is the
@@ -87,8 +91,6 @@ fi
 #       only proves CP-SAT didn't react in time, not that the server
 #       was unhealthy), these markers prove the signal handler ran the
 #       full drain → cancel → Shutdown sequence.
-#       "cancel signaled" only appears if the flipper fired — it MAY be
-#       absent if all RPCs completed before the drain window expired.
 LOGS=$(docker logs "$CONTAINER" 2>&1)
 echo "$LOGS" | grep -q "solver: drain start"
 echo "$LOGS" | grep -q "solver: shutdown complete"
@@ -96,6 +98,23 @@ echo "$LOGS" | grep -q "solver: shutdown complete"
 DRAIN_LINE=$(echo "$LOGS" | grep -n "solver: drain start" | head -1 | cut -d: -f1)
 COMPLETE_LINE=$(echo "$LOGS" | grep -n "solver: shutdown complete" | head -1 | cut -d: -f1)
 test "$DRAIN_LINE" -lt "$COMPLETE_LINE"
+
+# (iv) If the in-flight RPC saw Unavailable, the flipper MUST have fired
+#      its cancel signal — that's how we distinguish "framework gave up
+#      because CP-SAT didn't react in time" (acceptable, signal was sent)
+#      from "framework gave up because the flipper raced with Shutdown
+#      and never fired" (would still be acceptable functionally but
+#      indicates a different code path we'd want to know about).
+#      In the OK / DeadlineExceeded / Canceled branches, "cancel signaled"
+#      is informational and may be absent (handler returned before drain
+#      expired).
+if [ "$SAW_UNAVAILABLE" = "1" ]; then
+  echo "$LOGS" | grep -q "solver: cancel signaled" || {
+    echo "FAIL: client saw Unavailable but flipper never logged 'cancel signaled'" >&2
+    echo "$LOGS" >&2
+    exit 1
+  }
+fi
 
 rm -f "/tmp/solve_stdout.$$" "/tmp/solve_stderr.$$"
 echo "✔ 04_signals passed"
