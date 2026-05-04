@@ -4,6 +4,13 @@ project(jnana_solver CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Default to Release if the user didn't pass -DCMAKE_BUILD_TYPE explicitly.
+# The Dockerfile always passes Release; this conditional helps local
+# `cmake -B build` invocations from getting unoptimized builds by accident.
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
 # Turn off features we don't need to reduce build time.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -65,10 +72,51 @@ add_custom_command(
   DEPENDS ${PROTO_SRC_DIR}/solver/v1/solver.proto grpc_cpp_plugin
 )
 
+# Generate the gRPC health.v1 client stub from gRPC's own bundled health.proto
+# (FetchContent puts it at ${grpc_SOURCE_DIR}/src/proto/grpc/health/v1/health.proto).
+# Used by HealthProbe() in server.cc for the --health-check sub-mode.
+file(MAKE_DIRECTORY ${PROTO_GEN_DIR}/grpc/health/v1)
+
+add_custom_command(
+  OUTPUT
+    ${PROTO_GEN_DIR}/grpc/health/v1/health.pb.cc
+    ${PROTO_GEN_DIR}/grpc/health/v1/health.pb.h
+    ${PROTO_GEN_DIR}/grpc/health/v1/health.grpc.pb.cc
+    ${PROTO_GEN_DIR}/grpc/health/v1/health.grpc.pb.h
+  COMMAND protoc
+    --proto_path=${grpc_SOURCE_DIR}/src/proto
+    --cpp_out=${PROTO_GEN_DIR}
+    --grpc_out=${PROTO_GEN_DIR}
+    --plugin=protoc-gen-grpc=$<TARGET_FILE:grpc_cpp_plugin>
+    grpc/health/v1/health.proto
+  DEPENDS ${grpc_SOURCE_DIR}/src/proto/grpc/health/v1/health.proto grpc_cpp_plugin
+  COMMENT "Generating C++ stubs for grpc.health.v1"
+)
+
 add_executable(solver
   server.cc
   ${PROTO_GEN_DIR}/solver/v1/solver.pb.cc
   ${PROTO_GEN_DIR}/solver/v1/solver.grpc.pb.cc
+  ${PROTO_GEN_DIR}/grpc/health/v1/health.pb.cc
+  ${PROTO_GEN_DIR}/grpc/health/v1/health.grpc.pb.cc
+)
+
+# Stricter warnings (PRIVATE: scoped to our target so OR-Tools/protobuf
+# headers don't pollute). If protobuf-generated headers emit warnings,
+# wrap their includes in #pragma GCC diagnostic push/pop in server.cc.
+target_compile_options(solver PRIVATE -Wall -Wextra -Wpedantic)
+
+# The protoc-generated .pb.cc / .grpc.pb.cc files are part of the solver
+# target and inherit those flags. They typically trip -Wpedantic
+# (nested-anon-types etc.) regardless of protoc version, and pragma in
+# server.cc cannot help them — they're separate translation units.
+# Suppress all warnings on generated files only.
+set_source_files_properties(
+  ${PROTO_GEN_DIR}/solver/v1/solver.pb.cc
+  ${PROTO_GEN_DIR}/solver/v1/solver.grpc.pb.cc
+  ${PROTO_GEN_DIR}/grpc/health/v1/health.pb.cc
+  ${PROTO_GEN_DIR}/grpc/health/v1/health.grpc.pb.cc
+  PROPERTIES COMPILE_OPTIONS "-w"
 )
 
 target_include_directories(solver PRIVATE ${PROTO_GEN_DIR})
