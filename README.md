@@ -90,3 +90,9 @@ make publish REGISTRY=docker.io/youruser TAG=9.15.6755-r1
 `make publish` requires a `docker buildx` builder with push capability (Docker Desktop's default builder, or `docker buildx create --use` on a bare host). Tag convention: `<ortools-build>-r<rev>` (e.g. `9.15.6755-r1`). Docker Hub renders this README as the image's overview page.
 
 > CI is intentionally not included in this repo. Publish manually, or wire up your own workflow.
+
+## License
+
+Licensed under the Apache License 2.0 — see [`LICENSE`](LICENSE). Copyright 2026 Brian Tiger Chow.
+
+The vendored OR-Tools protos under [`pb/ortools/`](pb/ortools/) are Google's, under their own Apache-2.0 license ([`pb/ortools/LICENSE`](pb/ortools/LICENSE)).
