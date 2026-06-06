@@ -3,9 +3,9 @@
 #
 # Conventions:
 #  - Each test script does `source "$(dirname "$0")/lib.sh"` near the top.
-#  - $IMAGE is the image tag tests use; defaults to jnana-solver:dev.
+#  - $IMAGE is the image tag tests use; defaults to ortools-grpc-solver:dev.
 
-IMAGE="${JNANA_SOLVER_IMAGE:-jnana-solver:dev}"
+IMAGE="${SOLVER_IMAGE:-ortools-grpc-solver:dev}"
 
 # Wait until grpc.health.v1.Health/Check on a container's published port
 # returns SERVING. Args: $1 = container name, $2 = published host port.
