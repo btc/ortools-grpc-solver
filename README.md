@@ -11,7 +11,7 @@ A stateless gRPC service that wraps Google OR-Tools **CP-SAT** in a single RPC. 
 ## Quickstart
 
 ```bash
-docker run -p 50051:50051 <REGISTRY>/ortools-grpc-solver:<TAG>
+docker run --platform=linux/amd64 -p 50051:50051 <REGISTRY>/ortools-grpc-solver:<TAG>
 
 # In another terminal — the empty model returns OPTIMAL immediately:
 grpcurl -plaintext -d '{"model":{},"params":{"num_search_workers":1}}' \

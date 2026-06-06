@@ -8,7 +8,7 @@ Proto definition: <https://github.com/btc/ortools-grpc-solver/blob/main/pb/solve
 
 ## Pulling the image
 
-> **Registry**: set your namespace at publish time — see the README's [Publishing](../README.md#publishing-maintainers) section.
+> **Registry**: set `REGISTRY` at publish time — see the README's [Publishing](../README.md#publishing-maintainers) section.
 
 **Architecture:** `linux/amd64` only. OR-Tools' prebuilt binaries do not ship arm64 for Ubuntu 22.04, so the image is amd64-only. On Apple Silicon, run via Rosetta 2 (`docker run --platform=linux/amd64 ...`).
 

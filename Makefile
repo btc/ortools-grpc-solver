@@ -9,7 +9,6 @@ SOLVER_IMAGE := ortools-grpc-solver
 SOLVER_TAG_DEV := $(SOLVER_IMAGE):dev
 SOLVER_TAG_TEST := $(SOLVER_IMAGE):test
 BUILD_PLATFORM ?= linux/amd64
-TAG ?= dev
 
 .PHONY: help test buf-lint \
         solver-image solver-image-if-missing solver-smoke solver-test solver-clean \
@@ -77,7 +76,7 @@ solver-clean:
 	-docker rmi $(SOLVER_TAG_DEV) $(SOLVER_TAG_TEST) 2>/dev/null
 
 publish:
-	@if [ -z "$(REGISTRY)" ]; then echo "REGISTRY not set. Usage: make publish REGISTRY=docker.io/youruser TAG=9.15.6755-r1"; exit 1; fi
+	@if [ -z "$(REGISTRY)" ] || [ -z "$(TAG)" ]; then echo "REGISTRY and TAG must be set. Usage: make publish REGISTRY=docker.io/youruser TAG=9.15.6755-r1"; exit 1; fi
 	docker buildx build --platform=linux/amd64 --push \
 	  -t $(REGISTRY)/ortools-grpc-solver:$(TAG) -f solver/Dockerfile .
 
