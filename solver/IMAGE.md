@@ -1,58 +1,24 @@
-# jnana-solver
+# ortools-grpc-solver
 
 A stateless gRPC service that wraps Google OR-Tools CP-SAT, exposing one RPC: `solver.v1.CpSatSolver/Solve`. The wire format is OR-Tools' own `CpModelProto` request and `CpSolverResponse` response — no domain-specific types cross the boundary, so any gRPC client speaking that proto can use this image.
 
-Proto definition: <https://github.com/btc/jnana/blob/main/pb/solver/v1/solver.proto>
+Proto definition: <https://github.com/btc/ortools-grpc-solver/blob/main/pb/solver/v1/solver.proto>
+
+> **New here?** Start with the [README](../README.md) — it covers the quickstart, the full environment-variable table, and the design rationale. This document is the operational deep-dive: registry/pull details, Kubernetes and Cloud Run probe manifests, lifecycle/signal behavior, security posture, and resource sizing.
 
 ## Pulling the image
 
-> **Registry**: TBD (placeholder until publishing decision is made — see the project README).
+> **Registry**: set your namespace at publish time — see the README's [Publishing](../README.md#publishing-maintainers) section.
 
 **Architecture:** `linux/amd64` only. OR-Tools' prebuilt binaries do not ship arm64 for Ubuntu 22.04, so the image is amd64-only. On Apple Silicon, run via Rosetta 2 (`docker run --platform=linux/amd64 ...`).
 
-## Quickstart
-
-```bash
-docker run -p 50051:50051 <REGISTRY>/jnana-solver:<TAG>
-
-# In another terminal:
-grpcurl -plaintext -d '{"model":{},"params":{"num_search_workers":1}}' \
-  localhost:50051 solver.v1.CpSatSolver/Solve
-```
-
-The empty-model request returns `OPTIMAL` immediately. Replace with a real `CpModelProto` payload.
-
 ## Configuration
 
-All knobs are environment variables read once at startup. Out-of-range or unparseable values are clamped/defaulted with a stderr warning rather than aborting startup (so a typo'd Helm value doesn't crashloop replicas).
-
-| Variable | Default | Range | Purpose |
-|---|---|---|---|
-| `SOLVER_PORT` | `50051` | 1–65535 | gRPC listen port |
-| `SOLVER_SHUTDOWN_GRACE_SECONDS` | `30` | `[0, 600]` | Total time `Shutdown()` blocks. In-flight RPCs not done by then are cancelled (client sees `CANCELLED`). |
-| `SOLVER_SHUTDOWN_CANCEL_HEADROOM_SECONDS` | `5` | `[0, GRACE]` | Last-N-seconds wrap-up window. CP-SAT external-Boolean cancel is fired this many seconds before the grace deadline so solves can return their best incumbent. Raise if you observe truncated solves on shutdown. |
-| `SOLVER_CANCEL_POLL_MS` | `100` | `[10, 60000]` | Watcher-thread poll cadence. **Note:** also adds this much tail latency to every Solve's happy-path return. Tune below 100 ms only if you really need faster cancel response. |
-| `SOLVER_MAX_RECV_BYTES` | `67108864` (64 MiB) | 1 MiB – 1 GiB | gRPC server max receive size. Default gRPC limit is 4 MiB, too small for non-trivial CP models. |
-| `SOLVER_MAX_SEND_BYTES` | `67108864` (64 MiB) | 1 MiB – 1 GiB | gRPC server max send size. |
-| `SOLVER_KEEPALIVE_TIME_MS` | `60000` (60 s) | ≥ 30000 | HTTP/2 PING interval to keep idle connections alive through Cloud Run's idle LB timeout. Lower bound 30 s prevents tripping client-side `MIN_RECV_PING_INTERVAL_WITHOUT_DATA_MS`. |
-| `SOLVER_KEEPALIVE_TIMEOUT_MS` | `20000` (20 s) | ≥ 1000 | How long to wait for a PING ack before considering the connection dead. |
-| `SOLVER_ENABLE_REFLECTION` | `true` | bool | When `false`, gRPC reflection is not registered, so peers cannot enumerate the proto schema. See **Security** below. |
+All knobs are environment variables read once at startup; out-of-range values are clamped/defaulted with a stderr warning rather than aborting. The full table lives in the [README Configuration section](../README.md#configuration).
 
 ## Health checks
 
-The image always serves `grpc.health.v1.Health/Check`. Probe it:
-
-```bash
-grpcurl -plaintext localhost:50051 grpc.health.v1.Health/Check
-# {"status": "SERVING"}
-```
-
-The image also includes a `--health-check` sub-mode used by the Dockerfile `HEALTHCHECK`:
-
-```bash
-# From inside the container:
-/app/solver --health-check && echo healthy
-```
+The image always serves `grpc.health.v1.Health/Check` and ships a `--health-check` sub-mode (used by the Dockerfile `HEALTHCHECK`). The production Kubernetes and Cloud Run probe manifests follow.
 
 ### Kubernetes probes
 
@@ -65,7 +31,7 @@ spec:
   terminationGracePeriodSeconds: 35
   containers:
   - name: solver
-    image: <REGISTRY>/jnana-solver:<TAG>
+    image: <REGISTRY>/ortools-grpc-solver:<TAG>
     ports:
     - name: grpc
       containerPort: 50051
@@ -87,7 +53,7 @@ Liveness probes require `--execution-environment=gen2`; gen1 supports startup pr
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: jnana-solver
+  name: ortools-grpc-solver
 spec:
   template:
     metadata:
@@ -97,7 +63,7 @@ spec:
         run.googleapis.com/container-grace-period: "35s"
     spec:
       containers:
-      - image: <REGISTRY>/jnana-solver:<TAG>
+      - image: <REGISTRY>/ortools-grpc-solver:<TAG>
         ports:
         - name: h2c       # required so the LB speaks HTTP/2 cleartext
           containerPort: 50051
@@ -140,4 +106,4 @@ For faster local shutdown, `docker kill --signal=KILL <container>` is the docume
 
 ## Versioning
 
-Image tag = OR-Tools version + service rev (e.g. `9.15.6755-r1`). Breaking changes documented in CHANGELOG.
+Image tag = OR-Tools version + service rev (e.g. `9.15.6755-r1`). Breaking changes documented in the GitHub release notes.
