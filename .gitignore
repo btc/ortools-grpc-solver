@@ -1,0 +1,7 @@
+# Generated build artifacts
+solver/gen/
+solver/build/
+
+# Editor / environment
+.DS_Store
+.env

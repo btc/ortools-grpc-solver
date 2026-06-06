@@ -1,0 +1,9 @@
+services:
+  solver:
+    build:
+      context: .
+      dockerfile: solver/Dockerfile
+    image: ortools-grpc-solver:dev
+    platform: linux/amd64
+    ports:
+      - "50051:50051"
