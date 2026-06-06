@@ -47,7 +47,7 @@ namespace {
 std::atomic<bool> shutdown_requested{false};
 
 // Parse helpers for LoadConfig. Both warn-and-default on bad input so a
-// typo'd Helm value file doesn't crashloop replicas (see spec).
+// typo'd Helm value file doesn't crashloop replicas.
 
 int ReadInt(const char* var, int default_value, int lo, int hi) {
   // Clamp the default itself — callers may pass a default that's outside
@@ -160,7 +160,7 @@ Config LoadConfig() {
   Config cfg;
   cfg.port                  = ReadInt("SOLVER_PORT", 50051, 1, 65535);
   cfg.grace_seconds         = ReadInt("SOLVER_SHUTDOWN_GRACE_SECONDS", 30, 0, 600);
-  // headroom's upper bound IS grace_seconds (per spec), so clamp directly
+  // headroom's upper bound IS grace_seconds, so clamp directly
   // against it. Single warning if out-of-range, not the two-warning sequence
   // that would result from a `[0, 600]` first-pass + post-clamp.
   cfg.headroom_seconds      = ReadInt("SOLVER_SHUTDOWN_CANCEL_HEADROOM_SECONDS",
