@@ -2,15 +2,16 @@
 
 Wraps OR-Tools CP-SAT in a single stateless RPC. Wire format is OR-Tools' own `CpModelProto`/`CpSolverResponse`; no domain types cross this boundary.
 
-> **Operating the published image?** See [`IMAGE.md`](IMAGE.md) — it documents environment variables, K8s/Cloud Run probes, lifecycle/signal behavior, and security posture for operators consuming the image. This README focuses on building and contributing.
+> **Operating the published image?** See [`IMAGE.md`](IMAGE.md) — K8s/Cloud Run probe manifests, lifecycle/signal behavior, security posture, and resource sizing. The environment-variable reference and design overview live in the [top-level README](../README.md). This README focuses on building and contributing.
 
 ## Build
 
 ```bash
-cd /path/to/jnana
+git clone https://github.com/btc/ortools-grpc-solver.git
+cd ortools-grpc-solver
 make solver-image
 # or directly:
-docker build --platform=linux/amd64 -f solver/Dockerfile -t jnana-solver:dev .
+docker build --platform=linux/amd64 -f solver/Dockerfile -t ortools-grpc-solver:dev .
 ```
 
 First build: 30–45 min on Apple Silicon (compiles gRPC from source under Rosetta, links OR-Tools). Cached rebuilds take under a minute.
@@ -20,7 +21,7 @@ First build: 30–45 min on Apple Silicon (compiles gRPC from source under Roset
 ```bash
 make solver-smoke
 # or manually:
-docker run --rm -d --name solver-test -p 50051:50051 jnana-solver:dev
+docker run --rm -d --name solver-test -p 50051:50051 ortools-grpc-solver:dev
 grpcurl -plaintext -d '{"model": {}, "params": {"random_seed": 0, "num_search_workers": 1}}' \
   localhost:50051 solver.v1.CpSatSolver/Solve
 docker stop solver-test
